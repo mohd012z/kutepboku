@@ -1,6 +1,7 @@
-"""Verified search adapter: Google/Gemini discovery plus independent IA licensing."""
+"""Verified search adapter: local relevance and independent IA licensing."""
 import asyncio
 import re
+import unicodedata
 from urllib.parse import unquote, urlparse
 
 import requests
@@ -8,7 +9,6 @@ import requests
 from agent import get, licensed
 from ebook_search_pipeline import (
     dynamic_ebook_search,
-    llm_relevance_indices,
     openlicensed_search,
 )
 
@@ -53,19 +53,31 @@ def openlicensed_rights_checker(identifier, metadata):
     )
 
 
-async def verified_search(query):
-    """Default search: key-free Internet Archive discovery + team-LLM
-    (OpenAI-compatible) relevance screening. No Google credentials required.
+def local_relevance_indices(topic, titles):
+    """Credential-free lexical screening; retain discovery results if no title matches."""
+    def tokens(value):
+        return set(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", str(value)).casefold()))
 
-    Runs off the event loop; unlicensed candidates are excluded before the LLM
-    ever sees them.
+    query = tokens(topic) - {"a", "an", "the", "of", "and", "for", "book", "books", "pdf", "epub", "buku", "dan"}
+    if not query:
+        return None
+    matches = {i for i, title in enumerate(titles, 1)
+               if query & tokens(title)}
+    return matches or None
+
+
+async def verified_search(query):
+    """Default search: key-free Internet Archive discovery + local lexical
+    relevance screening. No AI or Google credentials required.
+
+    Runs off the event loop; unlicensed candidates are excluded before local screening.
     """
 
     def _run():
         return openlicensed_search(
             query,
             rights_checker=openlicensed_rights_checker,
-            relevance_checker=lambda topic, titles: llm_relevance_indices(topic, titles),
+            relevance_checker=local_relevance_indices,
             max_results=15,
         )
 
