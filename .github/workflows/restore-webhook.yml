@@ -1,0 +1,65 @@
+name: Restore MSASoup webhook
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: msasoup-webhook-recovery
+  cancel-in-progress: false
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+    steps:
+      - name: Validate and restore webhook without dropping updates
+        run: |
+          python3 - <<'PY'
+          import os, re, json, urllib.request, urllib.error
+          token = os.environ.get("BOT_TOKEN", "")
+          secret = os.environ.get("WEBHOOK_SECRET", "")
+          url = "https://msasoup-telegram.ifxhelper.workers.dev/telegram"
+          if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
+              raise SystemExit("Missing or malformed bot token")
+          if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", secret):
+              raise SystemExit("Missing or malformed TELEGRAM_WEBHOOK_SECRET; must match Worker secret")
+          def request(url, payload=None, headers=None):
+              try:
+                  req = urllib.request.Request(url, data=None if payload is None else json.dumps(payload).encode(), headers={"Content-Type":"application/json", **(headers or {})})
+                  with urllib.request.urlopen(req, timeout=15) as r:
+                      return r.status, r.read(65536)
+              except urllib.error.HTTPError as e:
+                  return e.code, b""
+              except Exception:
+                  raise SystemExit("Network request failed")
+          def api(method, payload=None):
+              status, raw = request("https://api.telegram.org/bot"+token+"/"+method, payload)
+              if status != 200:
+                  raise SystemExit(f"{method}: HTTP {status}")
+              result = json.loads(raw)
+              if not result.get("ok"):
+                  raise SystemExit(method + ": rejected")
+              return result["result"]
+          me = api("getMe")
+          if me.get("username","").lower() != "mysoupsearchbot":
+              raise SystemExit("Bot identity mismatch")
+          status, _ = request(url, {})
+          if status != 401:
+              raise SystemExit(f"Worker unauthenticated probe expected 401, got {status}")
+          status, _ = request(url, {}, {"X-Telegram-Bot-Api-Secret-Token":secret})
+          if status != 400:
+              raise SystemExit(f"Worker authenticated invalid-update probe expected 400, got {status}")
+          before = api("getWebhookInfo")
+          if before.get("url") and before["url"] != url:
+              raise SystemExit("Different webhook already configured; refusing replacement")
+          print("Pending before:", before.get("pending_update_count"))
+          api("setWebhook", {"url":url,"secret_token":secret,"allowed_updates":["message","callback_query"],"drop_pending_updates":False})
+          after = api("getWebhookInfo")
+          if after.get("url") != url:
+              raise SystemExit("Webhook registration not verified")
+          print("Webhook registration verified")
+          print("Pending after:", after.get("pending_update_count"))
+          print("End-to-end reply requires user-initiated test")
+          PY
