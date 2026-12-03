@@ -144,8 +144,13 @@ def run():
                 digest = hashlib.sha256(content).hexdigest()
                 if digest in delivered:
                     continue
-                send(session, token, chat, "book." + ext, content,
-                     str(book.get("title", "Open eBook")) + "\n" + url)
+                try:
+                    send(session, token, chat, "book." + ext, content,
+                         str(book.get("title", "Open eBook")) + "\n" + url)
+                except (RuntimeError, requests.RequestException) as exc:
+                    # Delivery failure must not abort the run or lose history.
+                    print("Delivery failed, trying next candidate:", exc)
+                    continue
                 delivered.add(digest)
                 state.parent.mkdir(parents=True, exist_ok=True)
                 state.write_text(json.dumps(sorted(delivered), indent=2) + "\n")

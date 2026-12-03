@@ -3,7 +3,6 @@ import asyncio
 import logging
 import os
 import time
-import time
 from pathlib import Path
 
 from telegram import InlineKeyboardMarkup, Update
@@ -17,9 +16,6 @@ from search_provider import verified_search
 from status_metrics import format_status, status_snapshot
 
 STARTED_AT = time.monotonic()
-from status_metrics import format_status, status_snapshot
-
-PROCESS_STARTED_AT = time.monotonic()
 
 log = logging.getLogger(__name__)
 
@@ -99,25 +95,6 @@ async def manual_backup_command(update, context):
 
 
 async def status_command(update, context):
-    """Private-chat admin diagnostics; deny if ADMIN_CHAT_ID is unset."""
-    admin_id = os.getenv("ADMIN_CHAT_ID", "").strip()
-    user = update.effective_user
-    message = update.message
-    if not admin_id.isdecimal() or user is None or str(user.id) != admin_id:
-        if message is not None:
-            await message.reply_text("Not authorized.")
-        return
-    if message is None or update.effective_chat is None or update.effective_chat.type != "private":
-        return
-    try:
-        info = await asyncio.to_thread(status_snapshot, started_at=PROCESS_STARTED_AT)
-        await message.reply_text(format_status(info))
-    except Exception:
-        log.exception("Status diagnostics failed")
-        await message.reply_text("Diagnostics unavailable. Check secure server logs.")
-
-
-async def status_command(update, context):
     """Admin-only diagnostics; never reveal session contents or identifiers."""
     admin_id = os.getenv("ADMIN_CHAT_ID", "").strip()
     user = update.effective_user
@@ -148,7 +125,6 @@ def main():
         raise SystemExit("Existing session database failed integrity validation")
     application = ApplicationBuilder().token(token).post_init(verify_identity).build()
     application.add_handler(CommandHandler("backup", manual_backup_command))
-    application.add_handler(CommandHandler("status", status_command))
     application.add_handler(CommandHandler("status", status_command))
     application.add_handler(CallbackQueryHandler(telegram_handler, pattern=r"^sr:"))
     application.add_handler(MessageHandler(filters.TEXT, telegram_handler))

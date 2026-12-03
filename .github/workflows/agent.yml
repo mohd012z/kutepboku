@@ -39,6 +39,7 @@ jobs:
           test -n "$BACKUP_ENCRYPTION_KEY" || { echo 'Backup encryption key missing'; exit 1; }
           python cloud_backup.py
       - name: Persist history
+        if: always()
         run: |
           if [ -f state/history.json ]; then
             git config user.name 'github-actions[bot]'
