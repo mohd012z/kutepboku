@@ -1,0 +1,62 @@
+name: Telegram diagnostics
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TELEGRAM_ALLOWED_USER_IDS: ${{ secrets.TELEGRAM_ALLOWED_USER_IDS }}
+      ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
+    steps:
+      - name: Read-only Telegram checks
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, re, json, urllib.request, urllib.error
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+          failed = False
+          for key in ("TELEGRAM_CHAT_ID", "TELEGRAM_ALLOWED_USER_IDS", "ADMIN_CHAT_ID"):
+              present = bool(os.environ.get(key, "").strip())
+              print(f"{key}: {'present' if present else 'missing'}")
+              if key != "ADMIN_CHAT_ID" and not present:
+                  failed = True
+          if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
+              print("Bot token missing or malformed")
+              raise SystemExit(1)
+          def call(method):
+              try:
+                  with urllib.request.urlopen("https://api.telegram.org/bot" + token + "/" + method, timeout=15) as response:
+                      payload = json.load(response)
+                  if payload.get("ok") is True:
+                      return payload["result"]
+                  print(method + ": API rejected request")
+              except urllib.error.HTTPError as exc:
+                  print(f"{method}: HTTP {exc.code}")
+              except Exception as exc:
+                  print(f"{method}: {type(exc).__name__}")
+              return None
+          me = call("getMe")
+          if me is None:
+              failed = True
+          else:
+              matches = me.get("is_bot") and me.get("username", "").lower() == "mysoupsearchbot"
+              print("Bot identity: " + ("verified" if matches else "mismatch"))
+              failed |= not matches
+          info = call("getWebhookInfo")
+          if info is None:
+              failed = True
+          else:
+              print("Webhook configured:", bool(info.get("url")))
+              print("Pending updates:", int(info.get("pending_update_count", 0)))
+              print("Last webhook error timestamp:", int(info.get("last_error_date", 0)))
+              error = str(info.get("last_error_message", "")).lower()
+              category = next((label for label in ("404", "403", "401", "500", "502", "503", "timeout", "ssl", "connection") if label in error), "other" if error else "none")
+              print("Last webhook error category:", category)
+              print("Polling process liveness: not tested")
+          raise SystemExit(int(failed))
+          PY
