@@ -9,6 +9,7 @@ from pathlib import Path
 from telegram import InlineKeyboardMarkup, Update
 from telegram.ext import ApplicationBuilder, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
+from automation_skill import automation_command
 from agent import BOT_NAME
 from cloud_backup import backup_database_snapshot
 from bot_router import handle_update
@@ -147,6 +148,7 @@ def main():
     if db.exists() and not verify_database_integrity(db):
         raise SystemExit("Existing session database failed integrity validation")
     application = ApplicationBuilder().token(token).post_init(verify_identity).build()
+    application.add_handler(CommandHandler("automation", automation_command))
     application.add_handler(CommandHandler("backup", manual_backup_command))
     application.add_handler(CommandHandler("status", status_command))
     application.add_handler(CommandHandler("status", status_command))
