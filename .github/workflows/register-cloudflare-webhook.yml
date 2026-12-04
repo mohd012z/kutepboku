@@ -1,0 +1,26 @@
+name: Configure MSASoup Cloudflare Webhook
+on:
+  workflow_dispatch:
+    inputs:
+      activate:
+        description: Register live webhook (may deliver queued updates)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: msasoup-webhook-registration
+  cancel-in-progress: false
+jobs:
+  configure:
+    if: github.ref == 'refs/heads/recovery/msasoup-telegram-menu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify or register webhook
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          REGISTER_WEBHOOK: ${{ inputs.activate }}
+        run: python scripts/register_cloudflare_webhook.py
