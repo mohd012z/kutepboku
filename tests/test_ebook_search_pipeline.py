@@ -158,5 +158,20 @@ class KeyFreeDiscoveryTests(unittest.TestCase):
                                              relevance_checker=None), [])
 
 
+class LocalSearchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_search_never_calls_cloud(self):
+        from unittest.mock import patch
+        from search_provider import verified_search
+        with patch("search_provider.openlicensed_search") as search, \
+             patch("requests.post", side_effect=AssertionError("cloud call")):
+            search.return_value = []
+            await verified_search("python")
+            checker = search.call_args.kwargs["relevance_checker"]
+            self.assertEqual(checker("python", ["Python Basics", "Cooking"]), {1})
+            self.assertIsNone(checker("python", ["Unrelated"]))
+            self.assertEqual(checker("buku sejarah", ["Sejarah Melayu", "Cooking"]), {1})
+            self.assertTrue(callable(search.call_args.kwargs["rights_checker"]))
+
+
 if __name__ == "__main__":
     unittest.main()
