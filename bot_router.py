@@ -1,7 +1,9 @@
 """Async Telegram update router with injected, verified search results."""
+import asyncio
 import os
 import secrets
 
+from telegram_delivery import send_to_own_chat
 from telegram_menu import main_menu, subject_query
 from session_manager import SessionManager
 from search_pagination import build_search_keyboard, new_search_session, process_search_callback
@@ -30,6 +32,9 @@ async def handle_update(update, context, *, search_provider=None, store=None):
             await callback.answer("Not authorized", show_alert=True)
         return
     callback = getattr(update, "callback_query", None)
+    if callback is not None and str(callback.data or "").startswith("dl:"):
+        await handle_delivery_callback(callback, user_id, store)
+        return
     if callback is not None and str(callback.data or "").startswith("ui:"):
         await handle_menu_callback(callback, user_id, store, search_provider)
         return
@@ -46,7 +51,10 @@ async def handle_update(update, context, *, search_provider=None, store=None):
                 "Choose an eBook", reply_markup=result["keyboard"])
         elif result["action"] == "selected":
             await callback.edit_message_text(
-                "Selected: " + str(result["book"]["title"]) + "\\nChoose delivery.")
+                "Selected: " + str(result["book"]["title"]) + "\nChoose delivery.",
+                reply_markup={"inline_keyboard": [
+                    [{"text": "✈️ Send to Telegram", "callback_data": "dl:ask"}],
+                    [{"text": "🔙 Back to results", "callback_data": "ui:home"}]]})
         elif result["action"] == "cancel":
             await callback.edit_message_text("Search cancelled.")
         return
@@ -116,3 +124,32 @@ async def handle_menu_callback(callback, user_id, store, search_provider=None):
 def _index(action, prefix):
     raw = action[len(prefix):]
     return int(raw) if raw.isdigit() else None
+
+
+async def handle_delivery_callback(callback, user_id, store):
+    """Two-step send to the user's own Telegram chat: ask, then confirm."""
+    action = str(callback.data)
+    state, data = store.get_session(user_id)
+    book = data.get("selected_book") if isinstance(data, dict) else None
+    if state != "SELECTING_BOOK" or not isinstance(book, dict):
+        await callback.answer("Select a book first.", show_alert=True)
+        return
+    if action == "dl:ask":
+        await callback.answer("")
+        await callback.edit_message_text(
+            "Send \"" + str(book.get("title", ""))[:120] + "\" to your Telegram chat?",
+            reply_markup={"inline_keyboard": [
+                [{"text": "✅ Confirm send", "callback_data": "dl:ok"}],
+                [{"text": "🔙 Cancel", "callback_data": "ui:home"}]]})
+        return
+    if action != "dl:ok":
+        await callback.answer(MENU_UNAVAILABLE, show_alert=True)
+        return
+    await callback.answer("Sending…")
+    try:
+        result = await asyncio.to_thread(send_to_own_chat, book, user_id, sender_confirmed=True)
+        await callback.edit_message_text("✅ Sent to your Telegram chat." if result.get("status") == "ACCEPTED"
+                                         else "Send status: " + str(result.get("status")))
+    except (PermissionError, ValueError, RuntimeError, OSError):
+        await callback.edit_message_text("Could not send this book. Try another one.")
+    store.clear_session(user_id)

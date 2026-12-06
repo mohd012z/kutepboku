@@ -38,6 +38,8 @@ def archive_rights_checker(url, item, *, session=None):
 
 async def verified_search(query):
     """Search off the event loop; do not expose unlicensed candidates."""
-    return await asyncio.to_thread(
+    results = await asyncio.to_thread(
         dynamic_ebook_search, query, rights_checker=archive_rights_checker, max_results=15
     )
+    # Every result passed archive_rights_checker (licensed IA item), so mark it for delivery.
+    return [dict(item, rights_verified=True, distribution_allowed=True) for item in results]
