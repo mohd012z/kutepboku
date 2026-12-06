@@ -1,6 +1,7 @@
+import os
 import unittest
-from unittest.mock import Mock
-from ebook_search_pipeline import candidate_url, dynamic_ebook_search, gemini_relevant
+from unittest.mock import Mock, patch
+from ebook_search_pipeline import candidate_url, dynamic_ebook_search, gemini_relevant, keyword_relevant
 
 
 class SearchTests(unittest.TestCase):
@@ -52,3 +53,33 @@ class SearchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoLlmSearchTests(unittest.TestCase):
+    def _client(self, items):
+        client = Mock()
+        client.get.return_value.json.return_value = {"items": items}
+        return client
+
+    def test_keyword_relevance(self):
+        self.assertTrue(keyword_relevant("python programming", "Learn Python", "A guide"))
+        self.assertFalse(keyword_relevant("python programming", "Cooking", "Recipes"))
+        self.assertIsNone(keyword_relevant("the and", "x", "y"))
+
+    def test_results_without_llm_key(self):
+        client = self._client([
+            {"link": "https://archive.org/download/x/a.pdf", "title": "Learn Python"},
+            {"link": "https://archive.org/download/x/b.pdf", "title": "Cooking"}])
+        with patch.dict(os.environ, {}, clear=True):
+            results = dynamic_ebook_search("python", client=client,
+                rights_checker=lambda url, item: True, api_key="k", search_engine_id="cx")
+        self.assertEqual([r["title"] for r in results], ["Learn Python"])
+
+    def test_gemini_configured_error_still_fails_closed(self):
+        client = self._client([
+            {"link": "https://archive.org/download/x/a.pdf", "title": "Learn Python"}])
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "g"}, clear=True), \
+             patch("ebook_search_pipeline.gemini_relevant", return_value=None):
+            results = dynamic_ebook_search("python", client=client,
+                rights_checker=lambda url, item: True, api_key="k", search_engine_id="cx")
+        self.assertEqual(results, [])

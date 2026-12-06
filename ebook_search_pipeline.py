@@ -7,6 +7,7 @@ for delivery; rights must still be checked against source metadata.
 import hashlib
 import json
 import os
+import re
 from urllib.parse import urlparse
 
 import requests
@@ -49,6 +50,18 @@ def gemini_relevant(topic, title, snippet, *, client=requests, api_key=None):
         return None
 
 
+_STOPWORDS = {"the", "and", "for", "with", "of", "a", "an", "to", "in", "on", "pdf", "epub", "book", "books"}
+
+
+def keyword_relevant(topic, title, snippet):
+    """Deterministic, LLM-free relevance: a meaningful topic word must appear in title or snippet."""
+    words = {w for w in re.findall(r"[a-z0-9]+", str(topic).lower()) if len(w) > 2 and w not in _STOPWORDS}
+    if not words:
+        return None
+    haystack = set(re.findall(r"[a-z0-9]+", (str(title) + " " + str(snippet)).lower()))
+    return bool(words & haystack)
+
+
 def dynamic_ebook_search(query, *, client=requests, relevance_checker=None,
                          rights_checker=None, api_key=None, search_engine_id=None,
                          max_results=30):
@@ -62,7 +75,12 @@ def dynamic_ebook_search(query, *, client=requests, relevance_checker=None,
     if not key or not cx or not query or not query.strip():
         return []
     max_results = max(1, min(int(max_results), 100))
-    relevant = relevance_checker or (lambda topic, title, snippet: gemini_relevant(topic, title, snippet, client=client))
+    if relevance_checker is None:
+        if os.getenv("GEMINI_API_KEY"):
+            relevance_checker = lambda topic, title, snippet: gemini_relevant(topic, title, snippet, client=client)
+        else:
+            relevance_checker = keyword_relevant  # no LLM configured: deterministic fallback
+    relevant = relevance_checker
     results, seen = [], set()
     for start in range(1, min(91, max_results + 1), 10):
         count = min(10, max_results - (start - 1))
