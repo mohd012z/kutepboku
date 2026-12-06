@@ -2,7 +2,7 @@
 import os
 import secrets
 
-from delivery_ui import menu
+from telegram_menu import main_menu, subject_query
 from session_manager import SessionManager
 from search_pagination import build_search_keyboard, new_search_session, process_search_callback
 
@@ -31,7 +31,7 @@ async def handle_update(update, context, *, search_provider=None, store=None):
         return
     callback = getattr(update, "callback_query", None)
     if callback is not None and str(callback.data or "").startswith("ui:"):
-        await handle_menu_callback(callback, user_id, store)
+        await handle_menu_callback(callback, user_id, store, search_provider)
         return
     if callback is not None:
         result = process_search_callback(
@@ -60,7 +60,7 @@ async def handle_update(update, context, *, search_provider=None, store=None):
         return
     if text == "/start":
         store.set_session(user_id, "WAITING_FOR_QUERY", {})
-        home = menu()
+        home = main_menu()
         await message.reply_text(home["text"], reply_markup=home["reply_markup"])
         return
     state, _ = store.get_session(user_id)
@@ -84,7 +84,7 @@ async def handle_update(update, context, *, search_provider=None, store=None):
 MENU_UNAVAILABLE = "This option is not available yet."
 
 
-async def handle_menu_callback(callback, user_id, store):
+async def handle_menu_callback(callback, user_id, store, search_provider=None):
     """Route main-menu buttons (ui:*). Unbuilt options say so instead of doing nothing."""
     action = str(callback.data)
     if action == "ui:search":
@@ -92,8 +92,27 @@ async def handle_menu_callback(callback, user_id, store):
         await callback.answer("")
         await callback.edit_message_text("Send an eBook search topic.")
     elif action == "ui:home":
-        home = menu()
+        home = main_menu()
         await callback.answer("")
         await callback.edit_message_text(home["text"], reply_markup=home["reply_markup"])
+    elif action.startswith("ui:cat:"):
+        topic = subject_query(_index(action, "ui:cat:"))
+        if topic is None or search_provider is None:
+            await callback.answer(MENU_UNAVAILABLE, show_alert=True)
+            return
+        await callback.answer("Searching…")
+        results = await search_provider(topic)
+        if not isinstance(results, list) or not results:
+            await callback.edit_message_text("No verified books found for " + topic + ".")
+            return
+        token = secrets.token_hex(6)
+        store.set_session(user_id, "SELECTING_BOOK", new_search_session(topic, results, token))
+        await callback.edit_message_text("Choose an eBook",
+                                         reply_markup=build_search_keyboard(results, 0, token))
     else:
         await callback.answer(MENU_UNAVAILABLE, show_alert=True)
+
+
+def _index(action, prefix):
+    raw = action[len(prefix):]
+    return int(raw) if raw.isdigit() else None
