@@ -2,6 +2,7 @@
 import os
 import secrets
 
+from delivery_ui import menu
 from session_manager import SessionManager
 from search_pagination import build_search_keyboard, new_search_session, process_search_callback
 
@@ -29,6 +30,9 @@ async def handle_update(update, context, *, search_provider=None, store=None):
             await callback.answer("Not authorized", show_alert=True)
         return
     callback = getattr(update, "callback_query", None)
+    if callback is not None and str(callback.data or "").startswith("ui:"):
+        await handle_menu_callback(callback, user_id, store)
+        return
     if callback is not None:
         result = process_search_callback(
             user_id, callback.data, load_session=store.get_session,
@@ -56,7 +60,8 @@ async def handle_update(update, context, *, search_provider=None, store=None):
         return
     if text == "/start":
         store.set_session(user_id, "WAITING_FOR_QUERY", {})
-        await message.reply_text("Welcome to kutepboku. Send an eBook search topic.")
+        home = menu()
+        await message.reply_text(home["text"], reply_markup=home["reply_markup"])
         return
     state, _ = store.get_session(user_id)
     if state != "WAITING_FOR_QUERY" or not text:
@@ -74,3 +79,21 @@ async def handle_update(update, context, *, search_provider=None, store=None):
     store.set_session(user_id, "SELECTING_BOOK", data)
     await message.reply_text(
         "Choose an eBook", reply_markup=build_search_keyboard(results, 0, token))
+
+
+MENU_UNAVAILABLE = "This option is not available yet."
+
+
+async def handle_menu_callback(callback, user_id, store):
+    """Route main-menu buttons (ui:*). Unbuilt options say so instead of doing nothing."""
+    action = str(callback.data)
+    if action == "ui:search":
+        store.set_session(user_id, "WAITING_FOR_QUERY", {})
+        await callback.answer("")
+        await callback.edit_message_text("Send an eBook search topic.")
+    elif action == "ui:home":
+        home = menu()
+        await callback.answer("")
+        await callback.edit_message_text(home["text"], reply_markup=home["reply_markup"])
+    else:
+        await callback.answer(MENU_UNAVAILABLE, show_alert=True)

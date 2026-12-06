@@ -88,3 +88,30 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MenuTests(RouterTests):
+    async def test_start_shows_main_menu(self):
+        update = self.message("/start")
+        await handle_update(update, MagicMock(), store=self.store)
+        kwargs = update.message.reply_text.call_args.kwargs
+        callbacks = [b["callback_data"] for row in kwargs["reply_markup"]["inline_keyboard"] for b in row]
+        self.assertIn("ui:search", callbacks)
+
+    async def test_find_ebooks_button_starts_search(self):
+        update = self.callback("ui:search")
+        await handle_update(update, MagicMock(), store=self.store)
+        self.assertEqual(self.store.get_session(12345)[0], "WAITING_FOR_QUERY")
+        update.callback_query.edit_message_text.assert_awaited_once()
+
+    async def test_home_button_returns_menu(self):
+        update = self.callback("ui:home")
+        await handle_update(update, MagicMock(), store=self.store)
+        kwargs = update.callback_query.edit_message_text.call_args.kwargs
+        self.assertIn("reply_markup", kwargs)
+
+    async def test_unbuilt_menu_option_says_unavailable(self):
+        update = self.callback("ui:library")
+        await handle_update(update, MagicMock(), store=self.store)
+        update.callback_query.answer.assert_awaited_once()
+        self.assertTrue(update.callback_query.answer.call_args.kwargs.get("show_alert"))
