@@ -79,3 +79,9 @@ class MainMenuRouteTests(unittest.IsolatedAsyncioTestCase):
         update = self.callback("ui:cat:999")
         await handle_update(update, MagicMock(), store=self.store, search_provider=AsyncMock())
         self.assertTrue(update.callback_query.answer.call_args.kwargs.get("show_alert"))
+
+
+class LibraryTests(unittest.TestCase):
+    def test_my_library_is_a_real_button(self):
+        self.assertIn("ui:library", [b["callback_data"] for row in main_menu()["reply_markup"]["inline_keyboard"] for b in row])
+        self.assertNotIn("📚 My Library", UNBUILT)

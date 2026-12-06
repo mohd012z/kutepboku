@@ -3,6 +3,7 @@ import asyncio
 import os
 import secrets
 
+from library_store import LibraryStore
 from telegram_delivery import send_to_own_chat
 from telegram_menu import main_menu, subject_query
 from session_manager import SessionManager
@@ -32,8 +33,11 @@ async def handle_update(update, context, *, search_provider=None, store=None):
             await callback.answer("Not authorized", show_alert=True)
         return
     callback = getattr(update, "callback_query", None)
-    if callback is not None and str(callback.data or "").startswith("dl:"):
+    if callback is not None and str(callback.data or "").startswith("dl:") and str(callback.data) != "dl:save":
         await handle_delivery_callback(callback, user_id, store)
+        return
+    if callback is not None and str(callback.data or "") == "dl:save":
+        await handle_save_callback(callback, user_id, store)
         return
     if callback is not None and str(callback.data or "").startswith("ui:"):
         await handle_menu_callback(callback, user_id, store, search_provider)
@@ -54,6 +58,7 @@ async def handle_update(update, context, *, search_provider=None, store=None):
                 "Selected: " + str(result["book"]["title"]) + "\nChoose delivery.",
                 reply_markup={"inline_keyboard": [
                     [{"text": "✈️ Send to Telegram", "callback_data": "dl:ask"}],
+                    [{"text": "⭐ Save to Library", "callback_data": "dl:save"}],
                     [{"text": "🔙 Back to results", "callback_data": "ui:home"}]]})
         elif result["action"] == "cancel":
             await callback.edit_message_text("Search cancelled.")
@@ -99,6 +104,16 @@ async def handle_menu_callback(callback, user_id, store, search_provider=None):
         store.set_session(user_id, "WAITING_FOR_QUERY", {})
         await callback.answer("")
         await callback.edit_message_text("Send an eBook search topic.")
+    elif action == "ui:library":
+        books = session_library().list(user_id)
+        if not books:
+            text = "Your library is empty. Save a book after selecting it."
+        else:
+            text = "📚 My Library\n" + "\n".join(
+                "• " + b["title"] + " — " + b["author"] for b in books)
+        await callback.answer("")
+        await callback.edit_message_text(text, reply_markup={"inline_keyboard": [
+            [{"text": "🔙 Home", "callback_data": "ui:home"}]]})
     elif action == "ui:home":
         home = main_menu()
         await callback.answer("")
@@ -153,3 +168,27 @@ async def handle_delivery_callback(callback, user_id, store):
     except (PermissionError, ValueError, RuntimeError, OSError):
         await callback.edit_message_text("Could not send this book. Try another one.")
     store.clear_session(user_id)
+
+
+_library = None
+
+
+def session_library():
+    global _library
+    if _library is None:
+        _library = LibraryStore()
+    return _library
+
+
+async def handle_save_callback(callback, user_id, store):
+    state, data = store.get_session(user_id)
+    book = data.get("selected_book") if isinstance(data, dict) else None
+    if state != "SELECTING_BOOK" or not isinstance(book, dict):
+        await callback.answer("Select a book first.", show_alert=True)
+        return
+    try:
+        session_library().add(user_id, book)
+    except ValueError:
+        await callback.answer("This book cannot be saved.", show_alert=True)
+        return
+    await callback.answer("Saved to My Library.")

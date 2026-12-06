@@ -33,7 +33,6 @@ UNBUILT = [
     "🪄 Prompt Forge",
     "🧠 Agent (level & learning)",
     "🎓 Learning & School",
-    "📚 My Library",
     "⚙️ Delivery Settings",
 ]
 
@@ -41,6 +40,7 @@ UNBUILT = [
 def main_menu():
     rows = []
     rows.append([{"text": "🔎 Find eBooks", "callback_data": "ui:search"}])
+    rows.append([{"text": "📚 My Library", "callback_data": "ui:library"}])
     for i in range(0, len(SUBJECTS), 2):
         row = [{"text": label, "callback_data": "ui:cat:%d" % idx}
                for idx, (label, _) in enumerate(SUBJECTS[i:i + 2], start=i)]

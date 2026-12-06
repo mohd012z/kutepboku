@@ -111,7 +111,7 @@ class MenuTests(RouterTests):
         self.assertIn("reply_markup", kwargs)
 
     async def test_unbuilt_menu_option_says_unavailable(self):
-        update = self.callback("ui:library")
+        update = self.callback("ui:settings")
         await handle_update(update, MagicMock(), store=self.store)
         update.callback_query.answer.assert_awaited_once()
         self.assertTrue(update.callback_query.answer.call_args.kwargs.get("show_alert"))
