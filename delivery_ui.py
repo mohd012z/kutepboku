@@ -38,9 +38,6 @@ def destination_menu(book_id, title, source_url):
             "\n\nChoose where to receive or share this book:",
             "reply_markup": {"inline_keyboard": [
                 [{"text": "✈️ Telegram", "callback_data": "ui:choose:tg:" + book_id}],
-                [{"text": "✉️ Email", "callback_data": "ui:choose:email:" + book_id}],
-                [{"text": "💬 WhatsApp Share", "url": share_link(title, source_url)}],
-                [{"text": "💬 WhatsApp Auto (opt-in)", "callback_data": "ui:choose:wa:" + book_id}],
                 [{"text": "🔙 Book details", "callback_data": "ui:book:" + book_id}],
             ]}}
 

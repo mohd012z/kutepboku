@@ -16,8 +16,9 @@ class DeliveryUITests(unittest.TestCase):
     def test_destination_options(self):
         keyboard = destination_menu("b1", BOOK["title"], BOOK["source_url"])
         text = str(keyboard)
-        for name in ("Telegram", "Email", "WhatsApp"):
-            self.assertIn(name, text)
+        self.assertIn("Telegram", text)
+        for name in ("Email", "WhatsApp"):
+            self.assertNotIn(name, text)
 
     def test_reject_unsafe_source(self):
         with self.assertRaises(ValueError):
